@@ -1,0 +1,128 @@
+//******** affiliate-rewards-connector *******/
+
+
+
+
+
+
+
+
+<?php
+/*
+Plugin Name: Affiliate & Rewards Connector
+Description: Connects AffiliateWP referrals with WPLoyalty rewards system.
+Version: 1.0
+Author: Your Name
+*/
+// When referral status changes
+add_action( 'affwp_set_referral_status', 'arc_referral_to_points', 10, 3 );
+
+function arc_referral_to_points( $referral_id, $new_status, $old_status ) {
+    // Only reward when referral is PAID
+    if ( $new_status !== 'paid' ) {
+        return;
+    }
+
+    // Get referral details
+    $referral  = affwp_get_referral( $referral_id );
+    $affiliate = affwp_get_affiliate( $referral->affiliate_id );
+    $user_id   = affwp_get_affiliate_user_id( $affiliate->affiliate_id );
+
+    // Safety check
+    if ( ! $user_id ) return;
+
+    // Reward points in WPLoyalty (example: 50 points)
+    if ( function_exists('wployalty') ) {
+        wployalty()->earn_points( $user_id, 50, 'affiliate_bonus' );
+    }
+}
+// When points are earned in WPLoyalty
+add_action( 'wployalty_after_earn_points', 'arc_points_to_referral', 10, 3 );
+
+function arc_points_to_referral( $user_id, $points, $context ) {
+    // Example: if user earns more than 200 points, give them a referral bonus
+    if ( $points >= 200 ) {
+        if ( function_exists('affwp_add_referral') ) {
+            affwp_add_referral( array(
+                'affiliate_id' => affwp_get_affiliate_id( $user_id ),
+                'amount'       => 5, // Example $5 referral bonus
+                'description'  => 'Bonus referral from loyalty points',
+                'status'       => 'unpaid',
+            ));
+        }   
+    }
+}
+// Send email when points are awarded
+add_action( 'wployalty_after_earn_points', 'arc_email_user_on_points', 20, 3 );
+function arc_email_user_on_points( $user_id, $points, $context ) {
+    $user = get_userdata( $user_id );
+    if ( ! $user ) return;
+
+    $to      = $user->user_email;
+    $subject = "🎁 You earned $points loyalty points!";
+  
+    
+    
+    wp_mail( $to, $subject, $message );
+}
+add_action( 'affwp_set_referral_status', 'arc_email_user_on_referral', 20, 3 );
+function arc_email_user_on_referral( $referral_id, $new_status, $old_status ) {
+    if ( $new_status !== 'paid' ) return;
+
+    $referral  = affwp_get_referral( $referral_id );
+    $affiliate = affwp_get_affiliate( $referral->affiliate_id );
+    $user_id   = affwp_get_affiliate_user_id( $affiliate->affiliate_id );
+    $user      = get_userdata( $user_id );
+
+    if ( ! $user ) return;
+
+    $to      = $user->user_email;
+    $subject = "🎉 Your referral is successful!";
+    $message = "Hi " . $user->first_name . ",\n\nCongratulations! Your referral #" . $referral_id . " has been approved and you earned " . $referral->amount . " credits.\n\nThank you for spreading the word!";
+    
+    wp_mail( $to, $subject, $message );
+}
+// Twilio SMS sender function
+function arc_send_sms( $phone, $message ) {
+    $sid    = 'YOUR_TWILIO_SID';
+    $token  = 'YOUR_TWILIO_AUTH_TOKEN';
+    $from   = 'YOUR_TWILIO_PHONE';
+
+    $client = new \Twilio\Rest\Client( $sid, $token );
+    $client->messages->create(
+        $phone,
+        array(
+            'from' => $from,
+            'body' => $message
+        )
+    );
+}
+
+// SMS when points are earned
+add_action( 'wployalty_after_earn_points', 'arc_sms_user_on_points', 30, 3 );
+function arc_sms_user_on_points( $user_id, $points, $context ) {
+    $phone = get_user_meta( $user_id, 'billing_phone', true );
+    if ( ! $phone ) return;
+
+    $message = "🎁 You earned $points loyalty points! Keep shopping and referring to unlock more.";
+    arc_send_sms( $phone, $message );
+}
+
+// SMS when referral is approved
+add_action( 'affwp_set_referral_status', 'arc_sms_user_on_referral', 30, 3 );
+function arc_sms_user_on_referral( $referral_id, $new_status, $old_status ) {
+    if ( $new_status !== 'paid' ) return;
+
+    $referral  = affwp_get_referral( $referral_id );
+    $affiliate = affwp_get_affiliate( $referral->affiliate_id );
+    $user_id   = affwp_get_affiliate_user_id( $affiliate->affiliate_id );
+    $phone     = get_user_meta( $user_id, 'billing_phone', true );
+
+    if ( ! $phone ) return;
+
+    $message = "🎉 Your referral is successful! You earned " . $referral->amount . " credits.";
+    arc_send_sms( $phone, $message );
+}
+
+
+
